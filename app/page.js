@@ -1,66 +1,152 @@
-import Image from "next/image";
-import styles from "./page.module.css";
+'use client';
+import { useState, useEffect, useCallback } from 'react';
+import ProblemCard from '@/components/ProblemCard';
+import StatsOverview from '@/components/StatsOverview';
+import Toast from '@/components/Toast';
+import { selectRandomProblem, getStats } from '@/lib/algorithm';
+import {
+  setProblemState,
+  addToHistory,
+  updateStreak,
+  getStreak,
+  getCurrentProblem,
+  setCurrentProblem,
+} from '@/lib/storage';
 
-export default function Home() {
+export default function HomePage() {
+  const [currentProblem, setCurrentProblemState] = useState(null);
+  const [hasStarted, setHasStarted] = useState(false);
+  const [stats, setStats] = useState(null);
+  const [streak, setStreakState] = useState({ current: 0, longest: 0, lastPracticeDate: null, practiceDates: [] });
+  const [toasts, setToasts] = useState([]);
+  const [hasMounted, setHasMounted] = useState(false);
+
+  // Load persisted state on mount
+  useEffect(() => {
+    setHasMounted(true);
+    const saved = getCurrentProblem();
+    if (saved) {
+      setCurrentProblemState(saved);
+      setHasStarted(true);
+    }
+    setStats(getStats());
+    setStreakState(getStreak());
+  }, []);
+
+  const addToast = useCallback((message, type) => {
+    const id = Date.now();
+    setToasts(prev => [...prev, { id, message, type }]);
+  }, []);
+
+  const removeToast = useCallback((id) => {
+    setToasts(prev => prev.filter(t => t.id !== id));
+  }, []);
+
+  const handleGetProblem = () => {
+    const problem = selectRandomProblem();
+    setCurrentProblemState(problem);
+    setCurrentProblem(problem);
+    setHasStarted(true);
+
+    if (problem) {
+      addToast(`Selected: ${problem.name}`, 'info');
+    }
+  };
+
+  const handleAction = (problem, action, timeSpent, note) => {
+    // Update problem state
+    setProblemState(problem.id, action);
+
+    // Log to history
+    const actionLabels = {
+      completed: 'Solved',
+      retry: 'Retry Later',
+      never_again: 'Too Easy',
+    };
+    addToHistory(problem, action, timeSpent, note);
+
+    // Update streak
+    const newStreak = updateStreak();
+    setStreakState(newStreak);
+
+    // Show toast
+    const toastTypes = { completed: 'success', retry: 'warning', never_again: 'info' };
+    addToast(`${actionLabels[action]}: ${problem.name}`, toastTypes[action]);
+
+    // Auto-select next problem
+    const next = selectRandomProblem();
+    setCurrentProblemState(next);
+    setCurrentProblem(next);
+
+    // Refresh stats
+    setStats(getStats());
+  };
+
+  const handleSkip = () => {
+    const next = selectRandomProblem();
+    setCurrentProblemState(next);
+    setCurrentProblem(next);
+    addToast('Skipped — new problem selected', 'info');
+  };
+
+  if (!hasMounted) {
+    return (
+      <div className="empty-state">
+        <div className="empty-state-icon">⏳</div>
+        <h3>Loading...</h3>
+      </div>
+    );
+  }
+
   return (
-    <div className={styles.page}>
-      <main className={styles.main}>
-        <Image
-          className={styles.logo}
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className={styles.intro}>
-          <h1>To get started, edit the page.js file.</h1>
-          <p>
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <>
+      {/* Hero */}
+      <div className="hero">
+        <h1>DSA Buddy</h1>
+        <p>Smart random problem selector from Striver&apos;s A2Z Sheet. Practice with weighted selection — Medium first, then Hard, then Easy.</p>
+      </div>
+
+      {/* Stats Overview */}
+      {stats && <StatsOverview stats={stats} streak={streak} />}
+
+      {/* Action Button */}
+      {(!hasStarted || !currentProblem) && (
+        <div className="action-section">
+          <button className="btn-primary" onClick={handleGetProblem}>
+            🎲 Get Random Problem
+          </button>
         </div>
-        <div className={styles.ctas}>
-          <a
-            className={styles.primary}
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className={styles.logo}
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className={styles.secondary}
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+      )}
+
+      {/* Problem Card */}
+      {hasStarted && (
+        <>
+          <ProblemCard
+            problem={currentProblem}
+            onAction={handleAction}
+            onSkip={handleSkip}
+          />
+          {currentProblem && (
+            <div className="action-section">
+              <button className="btn-secondary" onClick={handleGetProblem}>
+                🔀 Get Different Problem
+              </button>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Toasts */}
+      <div className="toast-container">
+        {toasts.map(toast => (
+          <Toast
+            key={toast.id}
+            message={toast.message}
+            type={toast.type}
+            onClose={() => removeToast(toast.id)}
+          />
+        ))}
+      </div>
+    </>
   );
 }
